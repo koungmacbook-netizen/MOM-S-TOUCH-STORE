@@ -2576,7 +2576,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
         // ==================== BOM USAGE (expected vs actual) ====================
         const BM_KEY = 'momstouch_bomrecipes_v1';
-        let BM = null, bmRange = { from: '', to: '', pkgOnly: true, open: false };
+        let BM = null, bmRange = { from: '', to: '', cat: 'all', open: false };
         function bmLoad() { if (!BM) { try { BM = JSON.parse(localStorage.getItem(BM_KEY)); } catch (e) { } if (!BM || !BM.recipes) BM = { recipes: {}, map: {}, conv: {}, file: '', at: '' }; } return BM; }
         function bmSave() { try { localStorage.setItem(BM_KEY, JSON.stringify(BM)); } catch (e) { } }
         const bmNorm = x => String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2585,7 +2585,8 @@ window.addEventListener('DOMContentLoaded', () => {
             const n = bmNorm(name); let it = inventory.find(i => bmNorm(i.nameEn) === n); if (it) return { it, conf: 'high' };
             const a = bmTok(name); let best = null, bs = 0;
             inventory.forEach(i => { const b = bmTok(i.nameEn); let x = 0; a.forEach(t => { if (b.has(t)) x++; }); const j = x / (a.size + b.size - x || 1); if (j > bs) { bs = j; best = i; } });
-            if (!best) return null; const bt = bmTok(best.nameEn), sub = [...bt].every(t => a.has(t)) || [...a].every(t => bt.has(t)); return bs >= 0.7 || (bs >= 0.6 && sub) ? { it: best, conf: 'med' } : null;
+            if (!best) return null; const bt = bmTok(best.nameEn), sub = [...bt].every(t => a.has(t)) || [...a].every(t => bt.has(t)); if (bs >= 0.7 || (bs >= 0.6 && sub)) return { it: best, conf: 'med' };
+            const cand = inventory.filter(i => { const b = bmTok(i.nameEn); return a.size && b.size && ([...a].every(t => b.has(t)) || [...b].every(t => a.has(t))); }); return cand.length === 1 ? { it: cand[0], conf: 'low' } : null;
         }
         // guess "base units (g / ml / pieces) per 1 stock unit"
         function bmGuessConv(ing, it) {
@@ -2696,7 +2697,7 @@ window.addEventListener('DOMContentLoaded', () => {
         function bmResultHtml() {
             const C = bmCalc(), rows = []; const fm = v => (Math.round(v * 10) / 10).toLocaleString('en-US');
             Object.values(C.byItem).forEach(o => {
-                const it = inventory.find(i => i.id === o.id); if (!it) return; const isPk = /^pk|package/i.test(it.category || ''); if (bmRange.pkgOnly && !isPk) return;
+                const it = inventory.find(i => i.id === o.id); if (!it) return; const isPk = /^pk|package/i.test(it.category || ''); if (bmRange.cat === 'pkg' && !isPk) return; if (bmRange.cat === 'raw' && isPk) return;
                 const act = (it.beg || 0) + (it.rec || 0) - (it.out || 0) - (it.ending || 0), diff = act - o.exp, pct = o.exp > 0 ? diff / o.exp * 100 : null;
                 rows.push({ it, exp: o.exp, act, diff, pct, ings: o.ings });
             });
@@ -2724,7 +2725,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (!has) { el.innerHTML = h + `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">${L('ໂຫຼດໄຟລ໌ BOM (ມີຊີດ "BOM" ທີ່ແຕ່ລະເມນູມີລາຍການວັດຖຸດິບ + ແພັກເກດ + Usage) ກ່ອນ.', 'Load the BOM file (sheet "BOM" with ingredients, packaging and Usage per menu) first.')}</div>`; return; }
             if (!Object.keys(salesState.pos.prod || {}).length) h += `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-sm text-amber-900">${L('ຍັງບໍ່ມີຂໍ້ມູນ POS - ນຳເຂົ້າໄຟລ໌ POS ໃນແຖບ "ເປົ້າໝາຍຍອດຂາຍ" ກ່ອນ ຈຶ່ງຈະຮູ້ຈຳນວນເມນູທີ່ຂາຍ.', 'No POS data yet - import POS in the Target Sales tab.')}</div>`;
             h += `<div class="bg-white rounded-2xl p-4 border border-slate-200 flex flex-wrap items-end gap-4"><div><label class="block text-[11px] font-bold text-slate-600 mb-1">${L('ແຕ່ວັນທີ', 'From')}</label><input type="date" class="${inp}" value="${esc(bmRange.from)}" onchange="bmSet('from',this.value)"></div><div><label class="block text-[11px] font-bold text-slate-600 mb-1">${L('ຮອດວັນທີ', 'To')}</label><input type="date" class="${inp}" value="${esc(bmRange.to)}" onchange="bmSet('to',this.value)"></div>
-              <label class="flex items-center gap-2 text-sm font-bold pb-2 cursor-pointer"><input type="checkbox" ${bmRange.pkgOnly ? 'checked' : ''} onchange="bmSet('pkgOnly',this.checked)"> 📦 ${L('ສະເພາະແພັກເກດ (ເອົາອອກ = ທຸກວັດຖຸດິບ)', 'Packaging only (untick = all ingredients)')}</label></div>
+              <div><label class="block text-[11px] font-bold text-slate-600 mb-1">${L('ສະແດງ', 'Show')}</label><select class="${inp}" onchange="bmSet('cat',this.value)">${[['all', L('ທັງໝົດ (ແພັກເກດ + ຊອສ + ວັດຖຸດິບ)', 'All')], ['pkg', L('ສະເພາະແພັກເກດ', 'Packaging only')], ['raw', L('ສະເພາະຊອສ + ວັດຖຸດິບ', 'Sauces + raw materials only')]].map(o => `<option value="${o[0]}" ${bmRange.cat === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div></div>
               <div id="bm-result">${bmResultHtml()}</div>`;
             bmKeys = Object.keys(BM.recipes).sort(); if (!BM.recipes[bmRange.menu]) bmRange.menu = bmKeys.find(k => /bulgogi/i.test(k)) || bmKeys[0] || '';
             { const R = BM.recipes[bmRange.menu], unitOf = it => { const u = String(it && it.uom || '').toLowerCase(); return u === 'kg' ? 'g' : (u === 'l' || u === 'lt') ? 'ml' : L('ຊິ້ນ/ໜ່ວຍ', 'pcs'); };
