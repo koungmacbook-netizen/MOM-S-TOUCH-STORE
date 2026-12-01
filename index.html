@@ -2418,7 +2418,20 @@ window.addEventListener('DOMContentLoaded', () => {
             const un = pmUnits(it).find(x => x.u === l.u) || pmUnits(it)[0];
             return pmN(l.q) / un.f * (+it.cost || 0);
         }
-        const pmListSum = p => p.lines.filter(l => l.k === 'm' && pmMenu(l.n)).reduce((a, l) => a + (pmMenu(l.n).price || 0) * pmN(l.q), 0);
+        const pmMenuOpts = sel => { const g = {}; pmMenus().forEach(m => (g[m.cat || '-'] = g[m.cat || '-'] || []).push(m)); let h = '<option value="">' + L('🍔 ເລືອກເມນູ...', '🍔 Pick menu...') + '</option>'; if (sel && !pmMenu(sel)) h += '<option value="' + esc(sel) + '" selected>⚠ ' + esc(sel) + '</option>'; Object.keys(g).forEach(c => { h += '<optgroup label="' + esc(c) + '">' + g[c].map(m => '<option value="' + esc(m.name) + '"' + (m.name === sel ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</optgroup>'; }); return h; };
+        function pmBreak(p) {
+            const parts = [], empty = [];
+            p.lines.forEach((l, i) => {
+                if (l.k === 'm') { if (!l.n) { empty.push(i + 1); return; } parts.push((l.free ? '🎁 ' : '') + esc(l.n) + (pmN(l.q) !== 1 ? ' ×' + pmN(l.q) : '') + ' ' + pmF(pmLineCost(l))); }
+                else if (l.k === 'x') { if (pmN(l.v)) parts.push(esc(l.n || L('ຄ່າອື່ນ', 'Other')) + ' ' + pmF(pmN(l.v))); }
+                else { const it = pmItem(l.id); if (it && pmN(l.q)) parts.push(esc(it.nameEn || it.nameLao || it.id) + ' ' + pmF(pmLineCost(l))); }
+            });
+            return (parts.length ? parts.join(' + ') : L('ລວມທຸກລາຍການ', 'All items incl.')) + (empty.length ? '<div class="text-red-600 font-bold">⚠ ' + L('ແຖວທີ ' + empty.join(', ') + ' ຍັງບໍ່ໄດ້ເລືອກເມນູ - ຍັງບໍ່ນັບຕົ້ນທຶນ', 'Row ' + empty.join(', ') + ' has no menu picked - cost not counted') + '</div>' : '');
+        }
+        const pmFreeSum = p => p.lines.filter(l => l.k === 'm' && l.free && pmMenu(l.n)).reduce((a, l) => a + (pmMenu(l.n).price || 0) * pmN(l.q), 0);
+        const pmFreeCost = p => p.lines.filter(l => l.k === 'm' && l.free).reduce((a, l) => a + pmLineCost(l), 0);
+        const pmVR = p => (p.vr != null && p.vr !== '' && +p.vr >= 0) ? +p.vr : ((+(salesState && salesState.vat)) || 10);
+        const pmListSum = p => p.lines.filter(l => l.k === 'm' && !l.free && pmMenu(l.n)).reduce((a, l) => a + (pmMenu(l.n).price || 0) * pmN(l.q), 0);
         const pmNormal = p => pmN(p.normal) || pmListSum(p);
         const pmRound = (v, r) => r > 0 ? Math.round(v / r) * r : Math.round(v);
         function pmApplyDisc(p) { if (p.mode === 'disc' && pmN(p.disc) >= 0 && p.disc !== '' && pmNormal(p) > 0) p.price = String(pmRound(pmNormal(p) * (1 - pmN(p.disc) / 100), +p.rnd || 0)); }
@@ -2428,11 +2441,11 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         function pmDisc(id, d) { const p = pmLoad().sets.find(x => x.id === id); if (!p) return; p.disc = String(d); p.mode = 'disc'; pmApplyDisc(p); pmSave(); renderPromo(); }
         function pmCalc(p) {
-            const vat = 1 + (+(salesState && salesState.vat) || 0) / 100, tgt = +(salesState && salesState.costPct) || 35;
+            const vat = 1 + pmVR(p) / 100, tgt = +(salesState && salesState.costPct) || 35;
             const cost = p.lines.reduce((a, l) => a + pmLineCost(l), 0), price = pmN(p.price);
             const rev = p.inc ? price / vat : price, fee = rev * pmN(p.fee) / 100, net = rev - fee, profit = net - cost, qty = pmN(p.qty);
             return { vat, tgt, cost, price, rev, fee, net, profit, margin: rev > 0 ? profit / rev * 100 : 0, costPct: rev > 0 ? cost / rev * 100 : 0, qty,
-                listSum: pmListSum(p), sugg: cost / (tgt / 100) * (p.inc ? vat : 1), be: (cost / (1 - pmN(p.fee) / 100)) * (p.inc ? vat : 1), disc: pmNormal(p) > 0 && price > 0 ? (1 - price / pmNormal(p)) * 100 : null, normal: pmNormal(p) };
+                listSum: pmListSum(p), freeVal: pmFreeSum(p), freeCost: pmFreeCost(p), sugg: cost / (tgt / 100) * (p.inc ? vat : 1), be: (cost / (1 - pmN(p.fee) / 100)) * (p.inc ? vat : 1), disc: pmNormal(p) > 0 && price > 0 ? (1 - price / pmNormal(p)) * 100 : null, normal: pmNormal(p) };
         }
         function pmMenusFrom(rows) {
             const num = x => typeof x === 'number' && isFinite(x) ? x : null, str = x => x == null ? '' : String(x).trim(), out = [], seen = {};
@@ -2453,12 +2466,13 @@ window.addEventListener('DOMContentLoaded', () => {
         function pmAdd() { pmLoad().sets.unshift({ id: 'p' + Date.now(), name: '', price: '', normal: '', disc: '', mode: 'price', rnd: 1000, fee: '', qty: '', inc: true, lines: [{ k: 'm', n: '', q: '1', c: 0 }] }); pmSave(); renderPromo(); }
         function pmDup(id) { const p = pmLoad().sets.find(x => x.id === id); if (!p) return; const c = JSON.parse(JSON.stringify(p)); c.id = 'p' + Date.now(); c.name = (p.name || '') + ' (copy)'; PM.sets.splice(PM.sets.indexOf(p) + 1, 0, c); pmSave(); renderPromo(); }
         function pmDel(id) { if (!confirm(L('ລຶບເຊັດນີ້?', 'Delete this set?'))) return; PM.sets = PM.sets.filter(x => x.id !== id); pmSave(); renderPromo(); }
-        function pmAddLine(id, k) { const p = pmLoad().sets.find(x => x.id === id); p.lines.push(k === 'x' ? { k: 'x', n: '', v: '' } : k === 'm' ? { k: 'm', n: '', q: '1', c: 0 } : { k: 'item', id: '', q: '', u: '' }); pmSave(); renderPromo(); }
+        function pmAddLine(id, k) { const p = pmLoad().sets.find(x => x.id === id); p.lines.push(k === 'x' ? { k: 'x', n: '', v: '' } : k === 'mf' ? { k: 'm', n: '', q: '1', c: 0, free: true } : k === 'm' ? { k: 'm', n: '', q: '1', c: 0 } : { k: 'item', id: '', q: '', u: '' }); pmSave(); renderPromo(); }
+        function pmToggleFree(id, i) { const p = pmLoad().sets.find(x => x.id === id), l = p && p.lines[i]; if (!l) return; l.free = !l.free; if (p.mode === 'disc') pmApplyDisc(p); pmSave(); renderPromo(); }
         function pmDelLine(id, i) { const p = pmLoad().sets.find(x => x.id === id); p.lines.splice(i, 1); pmSave(); renderPromo(); }
         function pmSet(id, f, v, re) { const p = pmLoad().sets.find(x => x.id === id); if (!p) return; p[f] = v; if (f === 'price') { p.mode = 'price'; p.disc = ''; const d = document.getElementById('pm-disc-' + id); if (d) d.value = ''; } if (f === 'disc') { p.mode = 'disc'; pmApplyDisc(p); const e = document.getElementById('pm-price-' + id); if (e) e.value = p.price; } if (f === 'rnd') { p.rnd = +v; pmApplyDisc(p); re = true; } pmSave(); if (re) renderPromo(); else pmUpd(id); }
         function pmSetLine(id, i, f, v) {
             const p = pmLoad().sets.find(x => x.id === id), l = p.lines[i];
-            if (f === 'pickm') { const m = pmMenus().find(x => pmMLabel(x) === v || x.name === v.trim()); if (!m) { showToast(L('ບໍ່ພົບເມນູນີ້ໃນ BOM - ເລືອກຈາກລາຍການທີ່ຂຶ້ນໃຫ້', 'Menu not found in BOM - pick from suggestions'), 'error'); return; } l.n = m.name; l.c = m.cogs; pmSave(); renderPromo(); return; }
+            if (f === 'pickm') { if (!v) { l.n = ''; l.c = 0; pmSave(); renderPromo(); return; } const m = pmMenus().find(x => pmMLabel(x) === v || x.name === v.trim()); if (!m) { showToast(L('ບໍ່ພົບເມນູນີ້ໃນ BOM - ເລືອກຈາກລາຍການທີ່ຂຶ້ນໃຫ້', 'Menu not found in BOM - pick from suggestions'), 'error'); return; } l.n = m.name; l.c = m.cogs; pmSave(); renderPromo(); return; }
             if (f === 'pick') { const it = inventory.find(x => pmLabel(x) === v || x.id === v.trim()); if (!it) { showToast(L('ບໍ່ພົບລາຍການນີ້ - ເລືອກຈາກລາຍການທີ່ຂຶ້ນໃຫ້', 'Item not found - pick from the suggestions'), 'error'); return; } l.id = it.id; { const uu = pmUnits(it); l.u = uu[uu.length - 1].u; } pmSave(); renderPromo(); return; }
             l[f] = v; pmSave(); pmUpd(id);
         }
@@ -2473,14 +2487,15 @@ window.addEventListener('DOMContentLoaded', () => {
             const c = pmCalc(p), ok = c.rev > 0 && c.costPct <= c.tgt, has = c.price > 0, good = c.profit >= 0;
             const box = (lo, v, sub, cls) => `<div class="rounded-xl border p-3 ${cls || 'bg-white border-slate-200'}"><div class="text-[11px] font-bold text-slate-500">${lo}</div><div class="text-xl font-extrabold text-slate-900">${v}</div>${sub ? `<div class="text-[11px] text-slate-500 mt-0.5">${sub}</div>` : ''}</div>`;
             let h = `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">` +
-                box(L('ຕົ້ນທຶນຕໍ່ເຊັດ', 'Cost per set'), pmF(c.cost) + ' ₭', L('ລວມທຸກລາຍການ', 'All items incl.')) +
+                box(L('ຕົ້ນທຶນຕໍ່ເຊັດ', 'Cost per set'), pmF(c.cost) + ' ₭', pmBreak(p)) +
                 box(L('ລາຍຮັບ (ບໍ່ລວມ VAT)', 'Revenue ex-VAT'), has ? pmF(c.rev) + ' ₭' : '—', p.inc && c.vat > 1 ? L('ຕັດ VAT ' + ((c.vat - 1) * 100).toFixed(0) + '% ອອກ', 'VAT ' + ((c.vat - 1) * 100).toFixed(0) + '% removed') : '') +
                 box(L('ກຳໄລຕໍ່ເຊັດ', 'Profit per set'), has ? pmF(c.profit) + ' ₭' : '—', has ? L('ກຳໄລ ', 'Margin ') + pmP(c.margin) : '', has ? (good ? 'bg-emerald-50 border-emerald-300' : 'bg-red-50 border-red-300') : '') +
                 box(L('Food cost %', 'Food cost %'), has ? pmP(c.costPct) : '—', L('ເປົ້າ ', 'Target ') + c.tgt + '%', has ? (ok ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50 border-amber-300') : '') + `</div>`;
             if (has) {
                 h += `<div class="mt-3 text-sm rounded-xl p-3 ${good ? (ok ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800') : 'bg-red-50 text-red-800'}">` +
                     (!good ? L('⛔ ຂາຍເຊັດນີ້ຂາດທຶນ ' + pmF(-c.profit) + ' ₭ ຕໍ່ເຊັດ', '⛔ Loss of ' + pmF(-c.profit) + ' ₭ per set') : ok ? L('✅ ກຳໄລ ' + pmF(c.profit) + ' ₭ ຕໍ່ເຊັດ ແລະ Food cost ຢູ່ໃນເປົ້າ', '✅ Profit ' + pmF(c.profit) + ' ₭ per set, food cost within target') : L('⚠️ ມີກຳໄລ ແຕ່ Food cost ' + pmP(c.costPct) + ' ສູງກວ່າເປົ້າ ' + c.tgt + '%', '⚠️ Profitable but food cost ' + pmP(c.costPct) + ' exceeds target ' + c.tgt + '%')) +
-                    (c.disc != null ? L(' · ຫຼຸດຈາກລາຄາປົກກະຕິ ' + pmP(c.disc), ' · ' + pmP(c.disc) + ' off normal price') : '') + `</div>`;
+                    (c.disc != null ? L(' · ຫຼຸດຈາກລາຄາປົກກະຕິ ' + pmP(c.disc), ' · ' + pmP(c.disc) + ' off normal price') : '') +
+                    (c.freeVal > 0 ? `<div class="mt-1 text-xs">🎁 ${L('ແຖມມູນຄ່າ ' + pmF(c.freeVal) + ' ₭ (ຕົ້ນທຶນ ' + pmF(c.freeCost) + ' ₭) · ລູກຄ້າໄດ້ ' + pmF(c.normal + c.freeVal) + ' ₭ ຈ່າຍ ' + pmF(c.price) + ' ₭ = ຫຼຸດລວມ ' + pmP((1 - c.price / (c.normal + c.freeVal)) * 100), 'Free value ' + pmF(c.freeVal) + ' ₭ (cost ' + pmF(c.freeCost) + ' ₭)')}</div>` : '') + `</div>`;
             }
             h += `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">` +
                 box(L('ລາຄາຂັ້ນຕ່ຳ (ເທົ່າທຶນ)', 'Break-even price'), c.cost > 0 ? pmF(c.be) + ' ₭' : '—', L('ຕ່ຳກວ່ານີ້ = ຂາດທຶນ', 'Below this = loss')) +
@@ -2515,9 +2530,9 @@ window.addEventListener('DOMContentLoaded', () => {
             PM.sets.forEach(p => {
                 const id = p.id;
                 const lines = p.lines.map((l, i) => {
-                    if (l.k === 'm') { const m = pmMenu(l.n), u = pmUnit(l); return `<tr class="border-t border-slate-100 bg-rose-50/40"><td class="py-2 pr-2"><input list="pm-dm" class="${inp} w-full min-w-[220px]" placeholder="${L('🍔 ເລືອກເມນູຈາກ BOM...', '🍔 Pick menu from BOM...')}" value="${l.n ? esc(m ? pmMLabel(m) : l.n) : ''}" onchange="pmSetLine('${id}',${i},'pickm',this.value)"></td>
+                    if (l.k === 'm') { const m = pmMenu(l.n), u = pmUnit(l); return `<tr class="border-t border-slate-100 ${l.free ? 'bg-emerald-50' : 'bg-rose-50/40'}"><td class="py-2 pr-2"><select class="${inp} w-full min-w-[220px]" onchange="pmSetLine('${id}',${i},'pickm',this.value)">${pmMenuOpts(l.n)}</select></td>
                       <td class="py-2 pr-2 w-24"><input type="number" min="0" step="any" class="${inp} w-full text-right" value="${esc(l.q)}" oninput="pmSetLine('${id}',${i},'q',this.value)"></td>
-                      <td class="py-2 pr-2 w-24 text-xs text-slate-500">${L('ຈານ/ອັນ', 'portion')}</td>
+                      <td class="py-2 pr-2 w-24"><button onclick="pmToggleFree('${id}',${i})" class="w-full px-2 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${l.free ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-300'}">${l.free ? '🎁 ' + L('ແຖມ', 'FREE') : L('ຂາຍ', 'Paid')}</button></td>
                       <td class="py-2 pr-2 w-28 text-right text-xs text-slate-500">${l.n ? pmF(u) + ' ₭' + (m ? '' : ' ⚠') : ''}</td>
                       <td class="py-2 pr-2 text-right font-bold text-slate-800" id="pm-lc-${id}-${i}">${pmF(pmLineCost(l))}</td><td><button onclick="pmDelLine('${id}',${i})" class="text-red-500 px-2 cursor-pointer">✕</button></td></tr>`; }
                     if (l.k === 'x') return `<tr class="border-t border-slate-100"><td class="py-2 pr-2"><input class="${inp} w-full" placeholder="${L('ຄ່າອື່ນ ເຊັ່ນ ແຮງງານ/ຖົງ', 'Other cost e.g. labour/bag')}" value="${esc(l.n)}" oninput="pmSetLine('${id}',${i},'n',this.value)"></td><td class="py-2 pr-2 text-xs text-slate-400" colspan="2">${L('ຍອດເງິນ (₭)', 'Amount (₭)')}</td><td class="py-2 pr-2 w-28"><input type="number" min="0" class="${inp} w-full text-right" value="${esc(l.v)}" oninput="pmSetLine('${id}',${i},'v',this.value)"></td><td class="py-2 pr-2 text-right font-bold text-slate-800" id="pm-lc-${id}-${i}">${pmF(pmLineCost(l))}</td><td><button onclick="pmDelLine('${id}',${i})" class="text-red-500 px-2 cursor-pointer">✕</button></td></tr>`;
@@ -2534,10 +2549,10 @@ window.addEventListener('DOMContentLoaded', () => {
                     <input class="${inp} text-base font-bold flex-1 min-w-[220px]" placeholder="${L('ຊື່ເຊັດ / ໂປຣໂມຊັນ ເຊັ່ນ Combo 2 ຄົນ', 'Set / promo name e.g. Combo for 2')}" value="${esc(p.name)}" oninput="pmSet('${id}','name',this.value)">
                     <div class="flex gap-2"><button onclick="pmDup('${id}')" class="${btn} bg-slate-100 text-slate-700 hover:bg-slate-200">📄 ${L('ສຳເນົາ', 'Duplicate')}</button><button onclick="pmDel('${id}')" class="${btn} bg-red-50 text-red-700 hover:bg-red-100">🗑 ${L('ລຶບ', 'Delete')}</button></div></div>
                   <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-[11px] text-slate-500 text-left"><th>${L('ວັດຖຸດິບ', 'Ingredient')}</th><th class="text-right pr-2">${L('ປະລິມານ', 'Qty')}</th><th>${L('ໜ່ວຍ', 'Unit')}</th><th class="text-right pr-2">${L('ລາຄາ/ໜ່ວຍ', 'Unit cost')}</th><th class="text-right pr-2">${L('ຕົ້ນທຶນ (₭)', 'Cost (₭)')}</th><th></th></tr></thead><tbody>${lines || `<tr><td colspan="6" class="py-3 text-xs text-slate-400">${L('ຍັງບໍ່ມີລາຍການ - ກົດເພີ່ມດ້ານລຸ່ມ', 'No items yet - add below')}</td></tr>`}</tbody></table></div>
-                  <div class="flex flex-wrap gap-2"><button onclick="pmAddLine('${id}','m')" class="${btn} bg-[#B91C1C] text-white hover:bg-red-800">🍔 ${L('ເພີ່ມເມນູ (ຕົ້ນທຶນຈາກ BOM)', 'Add menu (cost from BOM)')}</button><button onclick="pmAddLine('${id}','item')" class="${btn} bg-slate-100 text-slate-700 hover:bg-slate-200">➕ ${L('ເພີ່ມວັດຖຸດິບຈາກສະຕ໋ອກ (ທາງເລືອກ)', 'Add stock ingredient (optional)')}</button><button onclick="pmAddLine('${id}','x')" class="${btn} bg-slate-100 text-slate-700 hover:bg-slate-200">➕ ${L('ເພີ່ມຄ່າໃຊ້ຈ່າຍອື່ນ', 'Add other cost')}</button></div>
+                  <div class="flex flex-wrap gap-2"><button onclick="pmAddLine('${id}','m')" class="${btn} bg-[#B91C1C] text-white hover:bg-red-800">🍔 ${L('ເພີ່ມເມນູ (ຕົ້ນທຶນຈາກ BOM)', 'Add menu (cost from BOM)')}</button><button onclick="pmAddLine('${id}','mf')" class="${btn} bg-emerald-600 text-white hover:bg-emerald-700">🎁 ${L('ເພີ່ມເມນູແຖມ (ນັບຕົ້ນທຶນ ບໍ່ນັບລາຄາ)', 'Add FREE menu (cost counted, no price)')}</button><button onclick="pmAddLine('${id}','item')" class="${btn} bg-slate-100 text-slate-700 hover:bg-slate-200">➕ ${L('ເພີ່ມວັດຖຸດິບຈາກສະຕ໋ອກ (ທາງເລືອກ)', 'Add stock ingredient (optional)')}</button><button onclick="pmAddLine('${id}','x')" class="${btn} bg-slate-100 text-slate-700 hover:bg-slate-200">➕ ${L('ເພີ່ມຄ່າໃຊ້ຈ່າຍອື່ນ', 'Add other cost')}</button></div>
                   <div class="space-y-3 bg-amber-50/60 border border-amber-200 rounded-xl p-3">
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                      <div class="rounded-xl bg-white border border-slate-200 p-3"><label class="block text-[11px] font-bold text-slate-600 mb-1">① ${L('ລາຄາຂາຍປົກກະຕິ (ບວກຈາກເມນູທີ່ເລືອກ)', 'Normal price (sum of selected menus)')}</label><input id="pm-norm-${id}" type="number" min="0" class="${inp} w-full text-right text-lg font-extrabold" placeholder="0" value="${p.normal !== '' ? esc(p.normal) : (pmListSum(p) ? Math.round(pmListSum(p)) : '')}" oninput="pmSet('${id}','normal',this.value)"><div class="text-[10px] text-slate-400 mt-1">${L('ດຶງລາຄາ (PRICE_VAT) ຈາກ BOM ອັດຕະໂນມັດ ແກ້ເອງໄດ້', 'Auto from BOM price; editable')}</div></div>
+                      <div class="rounded-xl bg-white border border-slate-200 p-3"><label class="block text-[11px] font-bold text-slate-600 mb-1">① ${L('ລາຄາຂາຍປົກກະຕິ (ບວກຈາກເມນູທີ່ຂາຍ ບໍ່ລວມເມນູແຖມ)', 'Normal price (sum of PAID menus, free excluded)')}</label><input id="pm-norm-${id}" type="number" min="0" class="${inp} w-full text-right text-lg font-extrabold" placeholder="0" value="${p.normal !== '' ? esc(p.normal) : (pmListSum(p) ? Math.round(pmListSum(p)) : '')}" oninput="pmSet('${id}','normal',this.value)"><div class="text-[10px] text-slate-400 mt-1">${L('ດຶງລາຄາ (PRICE_VAT) ຈາກ BOM ອັດຕະໂນມັດ ແກ້ເອງໄດ້', 'Auto from BOM price; editable')}</div></div>
                       <div class="rounded-xl bg-white border border-slate-200 p-3"><label class="block text-[11px] font-bold text-slate-600 mb-1">② ${L('ສ່ວນຫຼຸດ %', 'Discount %')}</label><input id="pm-disc-${id}" type="number" min="0" max="100" step="any" class="${inp} w-full text-right text-lg font-extrabold" placeholder="0" value="${esc(p.disc)}" oninput="pmSet('${id}','disc',this.value)"><div class="text-[10px] text-slate-400 mt-1">${L('ພິມ % ຫຼື ກົດປຸ່ມດ້ານລຸ່ມ', 'Type % or tap a button below')}</div></div>
                       <div class="rounded-xl bg-white border-2 border-[#B91C1C] p-3"><label class="block text-[11px] font-bold text-slate-600 mb-1">③ ${L('ລາຄາຂາຍຫຼັງຫຼຸດ (ລາຄາຈິງ)', 'Final selling price')}</label><input id="pm-price-${id}" type="number" min="0" class="${inp} w-full text-right text-lg font-extrabold text-[#B91C1C]" placeholder="0" value="${esc(p.price)}" oninput="pmSet('${id}','price',this.value)"><div class="text-[10px] text-slate-400 mt-1">${L('ໃສ່ລາຄາເອງກໍໄດ້', 'Or type your own price')} · ${L('ປັດເປັນ', 'round to')} <select class="border border-slate-300 rounded" onchange="pmSet('${id}','rnd',this.value)">${[0, 500, 1000, 5000].map(r => `<option value="${r}" ${(+p.rnd || 0) === r ? 'selected' : ''}>${r ? pmF(r) : L('ບໍ່ປັດ', 'none')}</option>`).join('')}</select></div></div>
                     </div>
@@ -2545,7 +2560,7 @@ window.addEventListener('DOMContentLoaded', () => {
                     <div class="flex flex-wrap items-end gap-4">
                       <div><label class="block text-[11px] font-bold text-slate-600 mb-1">${L('ຄ່າທຳນຽມ Delivery/ສ່ວນແບ່ງ %', 'Platform fee %')}</label><input type="number" min="0" step="any" class="${inp} w-28 text-right" placeholder="0" value="${esc(p.fee)}" oninput="pmSet('${id}','fee',this.value)"></div>
                       <div><label class="block text-[11px] font-bold text-slate-600 mb-1">${L('ຄາດວ່າຂາຍໄດ້ (ເຊັດ)', 'Expected sets sold')}</label><input type="number" min="0" class="${inp} w-28 text-right" value="${esc(p.qty)}" oninput="pmSet('${id}','qty',this.value)"></div>
-                      <label class="flex items-center gap-2 text-xs font-bold text-slate-700 pb-2 cursor-pointer"><input type="checkbox" ${p.inc ? 'checked' : ''} onchange="pmSet('${id}','inc',this.checked,true)"> ${L('ລາຄາລວມ VAT ແລ້ວ', 'Price includes VAT')}</label>
+                      <div><div class="text-[11px] font-bold text-slate-600 mb-1">${L('ລາຄາທີ່ໃສ່', 'Entered price')}</div><div class="inline-flex rounded-xl overflow-hidden border border-slate-300"><button onclick="pmSet('${id}','inc',true,true)" class="px-3 py-2 text-xs font-bold cursor-pointer ${p.inc ? 'bg-[#B91C1C] text-white' : 'bg-white text-slate-700'}">🧾 ${L('ລວມ VAT', 'Incl. VAT')} ${pmVR(p)}%</button><button onclick="pmSet('${id}','inc',false,true)" class="px-3 py-2 text-xs font-bold cursor-pointer ${!p.inc ? 'bg-[#B91C1C] text-white' : 'bg-white text-slate-700'}">${L('ບໍ່ມີ VAT', 'No VAT')}</button></div></div>
                     </div>
                   </div>
                   <div id="pm-res-${id}">${pmResHtml(p)}</div>
