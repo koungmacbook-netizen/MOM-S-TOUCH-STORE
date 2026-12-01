@@ -2393,7 +2393,8 @@ window.addEventListener('DOMContentLoaded', () => {
         // ==================== PROMO COSTING ====================
         const PM_KEY = 'momstouch_promos_v1';
         let PM = null;
-        function pmLoad() { if (!PM) { try { PM = JSON.parse(localStorage.getItem(PM_KEY)); } catch (e) { } if (!PM || !Array.isArray(PM.sets)) PM = { sets: [] }; } return PM; }
+        function pmLoad() { if (!PM) { try { PM = JSON.parse(localStorage.getItem(PM_KEY)); } catch (e) { } if (!PM || !Array.isArray(PM.sets)) PM = { sets: [] };
+            if (PM.sheets && PM.sheets['COGS & Old Price'] && !PM.chosen && PM.sheet !== 'COGS & Old Price') { PM.sheet = 'COGS & Old Price'; PM.menus = PM.sheets[PM.sheet]; PM.chosen = true; try { localStorage.setItem(PM_KEY, JSON.stringify(PM)); } catch (e) { } } } return PM; }
         function pmSave() { try { localStorage.setItem(PM_KEY, JSON.stringify(PM)); } catch (e) { } }
         const pmN = v => { const x = parseFloat(String(v).replace(/,/g, '')); return isNaN(x) ? 0 : x; };
         const pmF = v => Math.round(v).toLocaleString('en-US');
@@ -2444,11 +2445,11 @@ window.addEventListener('DOMContentLoaded', () => {
                 const wb = await readWorkbook(f), names = (wb.names || []).filter(n => /cogs/i.test(n)), sheets = {};
                 for (const n of names) { const m = pmMenusFrom(await wb.rows(n)); if (m.length) sheets[n] = m; }
                 const keys = Object.keys(sheets); if (!keys.length) throw new Error(L('ບໍ່ພົບຊີດ COGS ທີ່ມີເມນູ', 'No COGS sheet with menus found'));
-                pmLoad(); PM.sheets = sheets; PM.sheet = keys.includes('COGS & Price') ? 'COGS & Price' : keys[0]; PM.menus = sheets[PM.sheet]; PM.file = f.name; PM.at = today(); pmSave(); renderPromo();
+                pmLoad(); PM.sheets = sheets; PM.sheet = keys.includes('COGS & Old Price') ? 'COGS & Old Price' : keys.includes('COGS & Price') ? 'COGS & Price' : keys[0]; PM.chosen = false; PM.menus = sheets[PM.sheet]; PM.file = f.name; PM.at = today(); pmSave(); renderPromo();
                 showToast(L('📘 ໂຫຼດເມນູສຳເລັດ ' + PM.menus.length + ' ເມນູ ຈາກຊີດ "' + PM.sheet + '"', '📘 Loaded ' + PM.menus.length + ' menus from "' + PM.sheet + '"'), 'success');
             } catch (e) { showToast(L('ອ່ານໄຟລ໌ບໍ່ໄດ້: ', 'Could not read file: ') + (e.message || e), 'error'); }
         }
-        function pmPickSheet(n) { pmLoad(); if (PM.sheets && PM.sheets[n]) { PM.sheet = n; PM.menus = PM.sheets[n]; pmSave(); renderPromo(); } }
+        function pmPickSheet(n) { pmLoad(); if (PM.sheets && PM.sheets[n]) { PM.sheet = n; PM.chosen = true; PM.menus = PM.sheets[n]; pmSave(); renderPromo(); } }
         function pmAdd() { pmLoad().sets.unshift({ id: 'p' + Date.now(), name: '', price: '', normal: '', disc: '', mode: 'price', rnd: 1000, fee: '', qty: '', inc: true, lines: [{ k: 'm', n: '', q: '1', c: 0 }] }); pmSave(); renderPromo(); }
         function pmDup(id) { const p = pmLoad().sets.find(x => x.id === id); if (!p) return; const c = JSON.parse(JSON.stringify(p)); c.id = 'p' + Date.now(); c.name = (p.name || '') + ' (copy)'; PM.sets.splice(PM.sets.indexOf(p) + 1, 0, c); pmSave(); renderPromo(); }
         function pmDel(id) { if (!confirm(L('ລຶບເຊັດນີ້?', 'Delete this set?'))) return; PM.sets = PM.sets.filter(x => x.id !== id); pmSave(); renderPromo(); }
@@ -2509,7 +2510,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 <button onclick="pmAdd()" class="${btn} bg-[#B91C1C] text-white hover:bg-red-800">➕ ${L('ເພີ່ມເຊັດໃໝ່', 'New set')}</button></div>`;
             const nm = pmMenus().length, shn = PM.sheets ? Object.keys(PM.sheets) : [];
             h += `<div class="rounded-2xl p-4 ${nm ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-amber-50 border-amber-200 text-amber-900'} border text-sm flex flex-wrap items-center justify-between gap-3"><span>${nm ? L('📘 ເມນູທີ່ໂຫຼດແລ້ວ ' + nm + ' ເມນູ' + (PM.file ? ' · ' + esc(PM.file) : ''), '📘 ' + nm + ' menus loaded' + (PM.file ? ' · ' + esc(PM.file) : '')) : L('ຍັງບໍ່ມີເມນູ - ໂຫຼດໄຟລ໌ BOM ເພື່ອດຶງເມນູ + ຕົ້ນທຶນ (COGS) ຈາກຊີດ COGS & Price. ບໍ່ແຕະລາຄາວັດຖຸດິບໃນສະຕ໋ອກ.', 'No menus yet - load the BOM file to pull menus + COGS. Stock prices are not touched.')}</span>
-              <span class="flex flex-wrap items-center gap-2">${shn.length > 1 ? `<label class="text-xs font-bold">${L('ຊີດ', 'Sheet')} <select class="px-2 py-1 border border-slate-300 rounded-lg text-xs" onchange="pmPickSheet(this.value)">${shn.map(n => `<option ${n === PM.sheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}<label class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-white cursor-pointer">📂 ${nm ? L('ໂຫຼດໄຟລ໌ໃໝ່', 'Reload file') : L('ໂຫຼດເມນູຈາກໄຟລ໌ BOM', 'Load menus from BOM file')}<input type="file" accept=".xlsx" class="hidden" onchange="pmImportMenus(this)"></label></span></div>`;
+              <span class="flex flex-wrap items-center gap-2">${shn.length ? `<label class="text-xs font-bold">${L('ລາຄາຈາກຊີດ', 'Price sheet')} <select class="px-2 py-1 border border-slate-300 rounded-lg text-xs" onchange="pmPickSheet(this.value)">${shn.map(n => `<option ${n === PM.sheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}<label class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-white cursor-pointer">📂 ${nm ? L('ໂຫຼດໄຟລ໌ໃໝ່', 'Reload file') : L('ໂຫຼດເມນູຈາກໄຟລ໌ BOM', 'Load menus from BOM file')}<input type="file" accept=".xlsx" class="hidden" onchange="pmImportMenus(this)"></label></span></div>`;
             if (!PM.sets.length) h += `<div class="bg-white rounded-2xl p-8 text-center text-slate-500 border border-dashed border-slate-300">${L('ຍັງບໍ່ມີເຊັດ - ກົດ "ເພີ່ມເຊັດໃໝ່"', 'No sets yet - click "New set"')}</div>`;
             PM.sets.forEach(p => {
                 const id = p.id;
@@ -3898,7 +3899,7 @@ window.addEventListener('DOMContentLoaded', () => {
             for (const pk in S.pos.prod) { const m = bomMatch(S.pos.prod[pk].n, menus); if (m) S.bomMap[pk] = { name: m.name, cogs: m.cogs, price: m.price }; }
         }
         async function bomParse(f) {
-            const wb = await readWorkbook(f), cp = await wb.rows('COGS & Price'), pl = await wb.rows('Product List');
+            const wb = await readWorkbook(f), cp = (await wb.rows('COGS & Old Price')) || (await wb.rows('COGS & Price')), pl = await wb.rows('Product List');
             if (!cp) throw new Error(L('ບໍ່ພົບແຊັດ "COGS & Price"', 'Sheet "COGS & Price" not found'));
             const num = x => typeof x === 'number' && isFinite(x) ? x : null, str = x => x == null ? '' : String(x).trim(), menus = [], seen = {}, ings = [];
             cp.forEach((r, i) => { if (!r || i < 2) return; const n = str(r[2]); if (!n || !(num(r[3]) > 0) || str(r[0]) === '' || seen[n]) return; seen[n] = 1; menus.push({ name: n, cat: str(r[1]), cogs: Math.round(num(r[3]) * 100) / 100, price: num(r[4]), tok: new Set(bomTok(n)) }); });
